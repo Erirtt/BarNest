@@ -16,7 +16,7 @@ struct ServicesView: View {
                             ServiceRow(
                                 service: service,
                                 onReveal: { store.reveal(service) },
-                                onStop: { pendingKill = service }
+                                onStop: { withAnimation(.easeOut(duration: 0.15)) { pendingKill = service } }
                             )
                         }
                     }
@@ -25,24 +25,56 @@ struct ServicesView: View {
                 }
             }
         }
-        .confirmationDialog(
-            "停止 “\(pendingKill?.displayName ?? "")”？",
-            isPresented: Binding(
-                get: { pendingKill != nil },
-                set: { if !$0 { pendingKill = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("停止服务", role: .destructive) {
-                if let service = pendingKill { store.terminate(service) }
-                pendingKill = nil
-            }
-            Button("取消", role: .cancel) { pendingKill = nil }
-        } message: {
+        // 面板内联确认条 —— 不能用 .confirmationDialog/.alert：MenuBarExtra(.window)
+        // 弹窗失去 key 焦点会立刻关闭，导致系统确认框「点不中、一点就收回」。
+        .overlay(alignment: .bottom) {
             if let service = pendingKill {
-                Text("将向进程 \(service.command) (PID \(service.pid)) 发送终止信号。")
+                killConfirmBar(service)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+    }
+
+    private func killConfirmBar(_ service: Service) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("停止 “\(service.displayName)”？")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("向 \(service.command) (PID \(service.pid)) 发送终止信号。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+
+            HStack(spacing: 8) {
+                Button("取消") {
+                    withAnimation(.easeOut(duration: 0.15)) { pendingKill = nil }
+                }
+                .buttonStyle(.glass)
+                .frame(maxWidth: .infinity)
+
+                Button("停止服务") {
+                    store.terminate(service)
+                    withAnimation(.easeOut(duration: 0.15)) { pendingKill = nil }
+                }
+                .buttonStyle(.glassProminent)
+                .tint(.red)
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .padding(14)
+        .glassEffect(.regular, in: .rect(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+        )
+        .padding(12)
     }
 
     private var subHeader: some View {
